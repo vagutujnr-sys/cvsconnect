@@ -1,0 +1,9 @@
+Options -Indexes
+
+<IfModule mod_setenvif.c>
+  SetEnvIfNoCase Authorization "(.+)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
+<FilesMatch "^(?!index\.php$|logo\.png$).*$">
+  Require all denied
+</FilesMatch>

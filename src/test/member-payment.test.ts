@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { hasPaymentProfile, isEcoCashPhoneNumber, isSavedPaymentEmail } from "@/lib/member-payment";
+
+describe("annual subscription payment profile requirements", () => {
+  it("requires both a full name and a National ID number", () => {
+    expect(hasPaymentProfile("Dr. Example", "12345678")).toBe(true);
+    expect(hasPaymentProfile("Dr. Example", "")).toBe(false);
+    expect(hasPaymentProfile("", "12345678")).toBe(false);
+    expect(hasPaymentProfile("  ", "  ")).toBe(false);
+  });
+
+  describe("EcoCash payment contact requirements", () => {
+    it("accepts Zimbabwe Econet numbers in local and international formats", () => {
+      expect(isEcoCashPhoneNumber("0771234567")).toBe(true);
+      expect(isEcoCashPhoneNumber("+263 78 123 4567")).toBe(true);
+      expect(isEcoCashPhoneNumber("0711234567")).toBe(false);
+    });
+
+    it("requires a real saved contact email, not the synthetic login address", () => {
+      expect(isSavedPaymentEmail("vet@example.com")).toBe(true);
+      expect(isSavedPaymentEmail("263771234567@cvsz.member.invalid")).toBe(false);
+      expect(isSavedPaymentEmail("")).toBe(false);
+    });
+  });
+});
