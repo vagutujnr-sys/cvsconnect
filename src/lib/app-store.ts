@@ -1166,11 +1166,20 @@ export async function recordManualMemberPayment(input: {
   });
   assertNoError(error);
   if (!data) throw new Error("The manual payment could not be recorded.");
-  await refreshStore();
   const row = Array.isArray(data) ? data[0] : data;
+  const paymentId = row.payment_id as string;
+  let notificationError: string | undefined;
+  try {
+    await sendPaymentEmailFromSession(paymentId);
+  } catch (cause) {
+    notificationError =
+      cause instanceof Error ? cause.message : "Email/SMS delivery failed.";
+  }
+  await refreshStore();
   return {
-    paymentId: row.payment_id as string,
+    paymentId,
     reference: row.payment_reference as string,
+    notificationError,
   };
 }
 

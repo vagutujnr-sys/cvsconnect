@@ -595,7 +595,13 @@ export function MembersPage({
                   }),
                   "text/html",
                 );
-                toast.success("Payment recorded and subscription activated.");
+                if (result.notificationError) {
+                  toast.error(
+                    `Payment was recorded, but the member email/SMS notification failed: ${result.notificationError}`,
+                  );
+                } else {
+                  toast.success("Payment recorded, subscription activated, and member notified.");
+                }
                 setRecordPayment(null);
               } catch (cause) {
                 toast.error(cause instanceof Error ? cause.message : "Unable to record payment.");
@@ -1165,7 +1171,13 @@ export function SubscriptionsPage() {
                   }),
                   "text/html",
                 );
-                toast.success("Payment recorded. The member has been notified.");
+                if (result.notificationError) {
+                  toast.error(
+                    `Payment was recorded, but the member email/SMS notification failed: ${result.notificationError}`,
+                  );
+                } else {
+                  toast.success("Payment recorded. The member has been notified.");
+                }
                 setRecordPayment(null);
               } catch (cause) {
                 toast.error(cause instanceof Error ? cause.message : "Unable to record payment.");
