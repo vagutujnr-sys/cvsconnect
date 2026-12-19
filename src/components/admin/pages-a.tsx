@@ -10,7 +10,6 @@ import {
   FileText,
   Bell,
   ChevronRight,
-  ArrowRight,
   Eye,
   Pencil,
   Send,
@@ -20,6 +19,7 @@ import {
   Clock,
   MoreHorizontal,
   Settings,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,14 @@ import {
   ReceiptButton,
   images,
 } from "@/components/shared/ui";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { PracticeDetails } from "@/components/member/practice-profile";
 import {
   useAppState,
@@ -64,13 +72,20 @@ import {
   setPaymentProductActive,
   updateSettings,
   recordManualMemberPayment,
+  deleteMember,
+  deleteMemberSubscription,
+  deletePayment,
+  deletePaymentProduct,
+  deletePractice,
+  isAdminRole,
 } from "@/lib/app-store";
 import { money, fmtDate, fmtLong, timeAgo, downloadFile, receiptHtml } from "@/lib/format";
-import type { Member, Payment, Practice } from "@/lib/types";
+import type { Member, Payment, PaymentProduct, Practice } from "@/lib/types";
 
 export function DashboardPage() {
   const s = useAppState();
-  const paid = s.members.filter((m) => m.subscription === "Paid").length;
+  const [activityOpen, setActivityOpen] = useState(false);
+  const paid = s.members.filter((member) => member.subscription === "Paid").length;
   const pendingPay = s.payments.filter((p) => p.status === "Pending");
   const pendingPr = s.practices.filter((p) => p.status === "Pending Review");
   const attention = s.members.filter((m) => ["Suspended", "Lapsed", "Pending"].includes(m.status));
@@ -131,126 +146,152 @@ export function DashboardPage() {
     .sort((a, b) => b.d.localeCompare(a.d))
     .slice(0, 6);
   return (
-    <AdminLayout title="Dashboard" subtitle="Overview of the CVSZ platform" icon={Home}>
-      <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        {stats.map((x) => (
-          <Link
-            to={x.to}
-            key={x.l}
-            className={`${x.bg} rounded-lg p-3.5 flex items-center gap-3 hover:ring-1 hover:ring-primary`}
+    <AdminLayout
+      title="Dashboard"
+      subtitle="Overview of the CVSZ platform"
+      icon={Home}
+      actions={
+        <Sheet open={activityOpen} onOpenChange={setActivityOpen}>
+          <SheetTrigger asChild>
+            <Button variant="outline">
+              <Clock />
+              Recent Activity
+            </Button>
+          </SheetTrigger>
+          <SheetContent
+            side="right"
+            className="flex h-full w-full max-w-md flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
           >
-            <x.I size={30} className="text-deep-green shrink-0" />
+            <SheetHeader className="border-b px-6 py-5 pr-14 text-left">
+              <SheetTitle>Recent Activity</SheetTitle>
+              <SheetDescription>
+                Recent payments, practice registrations, and new members.
+              </SheetDescription>
+            </SheetHeader>
+            <ul className="flex-1 divide-y overflow-y-auto px-6">
+              {activity.length ? (
+                activity.map((item) => (
+                  <li key={`${item.d}-${item.t}`} className="flex items-center gap-3 py-4">
+                    <item.I className="shrink-0 text-primary" size={20} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{item.t}</p>
+                      <p className="text-xs text-muted-foreground">{item.sub}</p>
+                    </div>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {fmtDate(item.d)}
+                    </span>
+                  </li>
+                ))
+              ) : (
+                <li className="py-6 text-sm text-muted-foreground">No recent activity.</li>
+              )}
+            </ul>
+            <div className="border-t p-4">
+              <Button variant="outline" className="w-full" asChild>
+                <Link to="/admin/payments" onClick={() => setActivityOpen(false)}>
+                  View Payments <ChevronRight />
+                </Link>
+              </Button>
+            </div>
+          </SheetContent>
+        </Sheet>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map((item) => (
+          <Link
+            to={item.to}
+            key={item.l}
+            className={`${item.bg} flex items-center gap-3 rounded-lg p-3.5 hover:ring-1 hover:ring-primary`}
+          >
+            <item.I size={30} className="shrink-0 text-deep-green" />
             <div>
-              <p className="text-2xl font-bold">{x.n.toLocaleString()}</p>
-              <p className="text-xs mt-1">{x.l}</p>
+              <p className="text-2xl font-bold">{item.n.toLocaleString()}</p>
+              <p className="mt-1 text-xs">{item.l}</p>
             </div>
           </Link>
         ))}
       </div>
-      <div className="grid xl:grid-cols-[1.4fr_1fr] gap-4 mt-4">
-        <Card>
-          <div className="flex justify-between p-4 pb-1">
-            <h2 className="font-bold text-base">Recent Activity</h2>
-            <Button variant="link" size="sm" asChild>
-              <Link to="/admin/payments">
-                View All <ArrowRight />
-              </Link>
-            </Button>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <Card className="p-4">
+          <h2 className="mb-2 text-base font-bold">Pending Actions</h2>
+          <div className="space-y-2">
+            <Link
+              to="/admin/payments"
+              search={{ status: "Pending" }}
+              className="flex items-center gap-3 rounded-md bg-warning-soft p-4"
+            >
+              <Wallet className="text-warning" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold">{pendingPay.length} payments pending</p>
+                <p className="text-xs text-muted-foreground">
+                  Check provider status or review manual entries
+                </p>
+              </div>
+              <ChevronRight />
+            </Link>
+            <Link
+              to="/admin/practices"
+              search={{ status: "Pending Review" }}
+              className="flex items-center gap-3 rounded-md bg-soft-green p-4"
+            >
+              <Building2 className="text-primary" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold">
+                  {pendingPr.length} practices awaiting approval
+                </p>
+                <p className="text-xs text-muted-foreground">Review submitted details</p>
+              </div>
+              <ChevronRight />
+            </Link>
+            <Link
+              to="/admin/members"
+              search={{ status: "Suspended" }}
+              className="flex items-center gap-3 rounded-md bg-danger-soft p-4"
+            >
+              <AlertCircle className="text-destructive" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold">
+                  {attention.length} members requiring attention
+                </p>
+                <p className="text-xs text-muted-foreground">Lapsed, suspended or pending</p>
+              </div>
+              <ChevronRight />
+            </Link>
           </div>
-          <ul className="px-4 pb-2">
-            {activity.map((a, i) => (
-              <li key={i} className="flex gap-3 items-center py-2 border-t">
-                <a.I className="text-primary shrink-0" size={20} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{a.t}</p>
-                  <p className="text-xs text-muted-foreground">{a.sub}</p>
-                </div>
-                <span className="text-xs text-muted-foreground shrink-0">{fmtDate(a.d)}</span>
-              </li>
-            ))}
-          </ul>
         </Card>
-        <div className="space-y-3">
-          <Card className="p-4">
-            <h2 className="font-bold text-base mb-2">Pending Actions</h2>
-            <div className="space-y-2">
-              <Link
-                to="/admin/payments"
-                search={{ status: "Pending" }}
-                className="flex gap-3 items-center p-4 rounded-md bg-warning-soft"
-              >
-                <Clock className="text-warning" />
-                <div className="flex-1">
-                  <p className="font-semibold text-sm">{pendingPay.length} payments pending</p>
-                  <p className="text-xs text-muted-foreground">
-                    Check provider status or review manual entries
-                  </p>
-                </div>
-                <ChevronRight />
-              </Link>
-              <Link
-                to="/admin/practices"
-                search={{ status: "Pending Review" }}
-                className="flex gap-3 items-center p-4 rounded-md bg-soft-green"
-              >
-                <Building2 className="text-primary" />
-                <div className="flex-1">
-                  <p className="font-semibold text-sm">
-                    {pendingPr.length} practices awaiting approval
-                  </p>
-                  <p className="text-xs text-muted-foreground">Review submitted details</p>
-                </div>
-                <ChevronRight />
-              </Link>
-              <Link
-                to="/admin/members"
-                search={{ status: "Suspended" }}
-                className="flex gap-3 items-center p-4 rounded-md bg-danger-soft"
-              >
-                <AlertCircle className="text-destructive" />
-                <div className="flex-1">
-                  <p className="font-semibold text-sm">
-                    {attention.length} members requiring attention
-                  </p>
-                  <p className="text-xs text-muted-foreground">Lapsed, suspended or pending</p>
-                </div>
-                <ChevronRight />
-              </Link>
-            </div>
-          </Card>
-          <Card className="overflow-hidden">
-            <h2 className="font-bold text-lg p-4 bg-deep-green text-primary-foreground">
-              Quick Actions
-            </h2>
-            {(
-              [
-                ["Add Member", "/admin/members", UserPlus],
-                ["Manage Subscriptions", "/admin/subscriptions", CreditCard],
-                ["Publish Gazette", "/admin/gazette", FileText],
-                ["Send Notification", "/admin/notifications", Bell],
-              ] as const
-            ).map(([l, to, I]) => (
-              <Link
-                key={l}
-                to={to}
-                className="flex items-center gap-3 px-5 py-3.5 border-t text-sm font-medium hover:bg-muted"
-              >
-                <I className="text-deep-green" size={20} />
-                {l}
-                <ChevronRight className="ml-auto" size={17} />
-              </Link>
-            ))}
-          </Card>
-        </div>
+        <Card className="overflow-hidden">
+          <h2 className="bg-deep-green p-4 text-lg font-bold text-primary-foreground">
+            Quick Actions
+          </h2>
+          {(
+            [
+              ["Add Member", "/admin/members", UserPlus],
+              ["Manage Subscriptions", "/admin/subscriptions", CreditCard],
+              ["Publish Gazette", "/admin/gazette", FileText],
+              ["Send Notification", "/admin/notifications", Bell],
+            ] as const
+          ).map(([label, to, Icon]) => (
+            <Link
+              key={label}
+              to={to}
+              className="flex items-center gap-3 border-t px-5 py-3.5 text-sm font-medium hover:bg-muted"
+            >
+              <Icon className="text-deep-green" size={20} />
+              {label}
+              <ChevronRight className="ml-auto" size={17} />
+            </Link>
+          ))}
+        </Card>
       </div>
-      <div className="mt-4 rounded-lg overflow-hidden relative h-28 border">
+      <div className="relative mt-4 h-28 overflow-hidden rounded-lg border">
         <img
           src={images.cattle}
           alt="Cattle grazing"
           loading="lazy"
-          className="w-full h-full object-cover"
+          className="h-full w-full object-cover"
         />
-        <p className="absolute inset-y-0 right-0 bg-background/90 px-6 flex items-center font-semibold text-sm text-deep-green max-w-xs">
+        <p className="absolute inset-y-0 right-0 flex max-w-xs items-center bg-background/90 px-6 text-sm font-semibold text-deep-green">
           Supporting Veterinary Excellence in Zimbabwe
         </p>
       </div>
@@ -287,6 +328,7 @@ export function MembersPage({
   const [edit, setEdit] = useState<Partial<Member> | null>(null);
   const [view, setView] = useState<Member | null>(null);
   const [recordPayment, setRecordPayment] = useState<Member | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
   const rows = s.members.filter(
     (m) =>
       (status === "All" || m.status === status) &&
@@ -363,6 +405,15 @@ export function MembersPage({
                     <CreditCard />
                     Record Payment
                   </DropdownMenuItem>
+                  {isAdminRole(s.role) && (
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={() => setDeleteTarget(m)}
+                    >
+                      <Trash2 />
+                      Delete member
+                    </DropdownMenuItem>
+                  )}
                   {(["Active", "Suspended", "Lapsed"] as const)
                     .filter((x) => x !== m.status)
                     .map((x) => (
@@ -682,6 +733,38 @@ export function MembersPage({
           </div>
         )}
       </Modal>
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deleteTarget?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes the member and their payment and subscription history,
+              practices, community posts, comments, and member notifications. Audit and provider
+              delivery logs are retained.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!deleteTarget) return;
+                try {
+                  const warning = await deleteMember(deleteTarget.id);
+                  if (warning) toast.error(warning);
+                  else toast.success("Member and linked records deleted.");
+                  setDeleteTarget(null);
+                } catch (cause) {
+                  toast.error(cause instanceof Error ? cause.message : "Unable to delete member.");
+                }
+              }}
+            >
+              Delete member
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AdminLayout>
   );
 }
@@ -695,6 +778,8 @@ export function SubscriptionsPage() {
   const [detail, setDetail] = useState<Member | null>(null);
   const [recordPayment, setRecordPayment] = useState<Member | null>(null);
   const [productsOpen, setProductsOpen] = useState(false);
+  const [subscriptionDeleteTarget, setSubscriptionDeleteTarget] = useState<Member | null>(null);
+  const [productDeleteTarget, setProductDeleteTarget] = useState<PaymentProduct | null>(null);
   const rows = s.members.filter(
     (m) =>
       (tab === "All" || m.subscription === tab) &&
@@ -826,6 +911,18 @@ export function SubscriptionsPage() {
                   <CreditCard />
                   Record Payment
                 </Button>
+                {isAdminRole(s.role) && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive"
+                    title="Delete subscription history"
+                    onClick={() => setSubscriptionDeleteTarget(m)}
+                  >
+                    <Trash2 />
+                    Delete Subscription
+                  </Button>
+                )}
               </div>
             </td>
           </tr>
@@ -875,6 +972,17 @@ export function SubscriptionsPage() {
               >
                 {product.active ? "Deactivate" : "Activate"}
               </Button>
+              {isAdminRole(s.role) && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="text-destructive"
+                  title={`Delete ${product.name}`}
+                  onClick={() => setProductDeleteTarget(product)}
+                >
+                  <Trash2 />
+                </Button>
+              )}
             </div>
           ))}
           {!s.paymentProducts.length && (
@@ -1065,7 +1173,15 @@ export function SubscriptionsPage() {
             }}
           >
             <Field label="Amount (USD) *">
-              <input name="amount" type="number" step="0.01" min="0.01" required defaultValue={s.settings.annualFee} className={inputClass} />
+              <input
+                name="amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                defaultValue={s.settings.annualFee}
+                className={inputClass}
+              />
             </Field>
             <Field label="Payment method *">
               <select name="method" required defaultValue="Cash" className={inputClass}>
@@ -1078,17 +1194,40 @@ export function SubscriptionsPage() {
               </select>
             </Field>
             <Field label="Period start *">
-              <input name="periodStart" type="date" required defaultValue={s.settings.periodStart} className={inputClass} />
+              <input
+                name="periodStart"
+                type="date"
+                required
+                defaultValue={s.settings.periodStart}
+                className={inputClass}
+              />
             </Field>
             <Field label="Period end *">
-              <input name="periodEnd" type="date" required defaultValue={s.settings.periodEnd} className={inputClass} />
+              <input
+                name="periodEnd"
+                type="date"
+                required
+                defaultValue={s.settings.periodEnd}
+                className={inputClass}
+              />
             </Field>
             <Field label="Payment date *">
-              <input name="paidAt" type="datetime-local" required defaultValue={new Date().toISOString().slice(0, 16)} className={inputClass} />
+              <input
+                name="paidAt"
+                type="datetime-local"
+                required
+                defaultValue={new Date().toISOString().slice(0, 16)}
+                className={inputClass}
+              />
             </Field>
             <div className="sm:col-span-2 flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setRecordPayment(null)}>Cancel</Button>
-              <Button type="submit"><Download />Record & Download Receipt</Button>
+              <Button type="button" variant="outline" onClick={() => setRecordPayment(null)}>
+                Cancel
+              </Button>
+              <Button type="submit">
+                <Download />
+                Record & Download Receipt
+              </Button>
             </div>
           </form>
         )}
@@ -1150,6 +1289,79 @@ export function SubscriptionsPage() {
           </div>
         )}
       </Modal>
+      <AlertDialog
+        open={!!subscriptionDeleteTarget}
+        onOpenChange={(open) => !open && setSubscriptionDeleteTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {subscriptionDeleteTarget?.name}'s subscription history?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes the subscription records and resets their current
+              subscription status to Outstanding. Payment records are not deleted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!subscriptionDeleteTarget) return;
+                try {
+                  await deleteMemberSubscription(subscriptionDeleteTarget.id);
+                  toast.success("Subscription history deleted.");
+                  setSubscriptionDeleteTarget(null);
+                } catch (cause) {
+                  toast.error(
+                    cause instanceof Error
+                      ? cause.message
+                      : "Unable to delete subscription history.",
+                  );
+                }
+              }}
+            >
+              Delete subscription history
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={!!productDeleteTarget}
+        onOpenChange={(open) => !open && setProductDeleteTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {productDeleteTarget?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes the payment item. Existing payment records are retained.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!productDeleteTarget) return;
+                try {
+                  await deletePaymentProduct(productDeleteTarget.id);
+                  toast.success("Payment item deleted.");
+                  setProductDeleteTarget(null);
+                } catch (cause) {
+                  toast.error(
+                    cause instanceof Error ? cause.message : "Unable to delete payment item.",
+                  );
+                }
+              }}
+            >
+              Delete item
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AdminLayout>
   );
 }
@@ -1166,6 +1378,7 @@ export function PaymentsAdminPage({
   const s = useAppState();
   const [d, setD] = useState<Payment | null>(null);
   const [confirm, setConfirm] = useState<Payment | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Payment | null>(null);
   const rows = s.payments.filter(
     (p) =>
       (status === "All" || p.status === status) &&
@@ -1206,6 +1419,17 @@ export function PaymentsAdminPage({
                 <Button size="sm" onClick={() => setConfirm(p)}>
                   <CheckCircle2 />
                   Verify
+                </Button>
+              )}
+              {isAdminRole(s.role) && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-destructive"
+                  aria-label={`Delete payment ${p.reference}`}
+                  onClick={() => setDeleteTarget(p)}
+                >
+                  <Trash2 />
                 </Button>
               )}
             </td>
@@ -1303,6 +1527,37 @@ export function PaymentsAdminPage({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete payment {deleteTarget?.reference}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes the payment record. Subscription history and provider, audit,
+              and delivery logs are retained.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!deleteTarget) return;
+                try {
+                  await deletePayment(deleteTarget.id);
+                  toast.success("Payment deleted.");
+                  setDeleteTarget(null);
+                  if (d?.id === deleteTarget.id) setD(null);
+                } catch (cause) {
+                  toast.error(cause instanceof Error ? cause.message : "Unable to delete payment.");
+                }
+              }}
+            >
+              Delete payment
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AdminLayout>
   );
 }
@@ -1320,6 +1575,7 @@ export function PracticesAdminPage({
   const [id, setId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [mode, setMode] = useState<"" | "info" | "reject">("");
+  const [deleteTarget, setDeleteTarget] = useState<Practice | null>(null);
   const rows = s.practices.filter(
     (p) =>
       (status === "All" || p.status === status) &&
@@ -1376,17 +1632,30 @@ export function PracticesAdminPage({
               <Status value={x.status} />
             </td>
             <td>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setId(x.id);
-                  setMode("");
-                }}
-              >
-                <Eye />
-                Review
-              </Button>
+              <div className="flex items-center justify-end gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setId(x.id);
+                    setMode("");
+                  }}
+                >
+                  <Eye />
+                  Review
+                </Button>
+                {isAdminRole(s.role) && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-destructive"
+                    aria-label={`Delete practice ${x.name}`}
+                    onClick={() => setDeleteTarget(x)}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
+              </div>
             </td>
           </tr>
         ))}
@@ -1457,6 +1726,40 @@ export function PracticesAdminPage({
           </>
         )}
       </Modal>
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deleteTarget?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes the practice and its uploaded documents. Member records and
+              retained audit logs are not deleted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!deleteTarget) return;
+                try {
+                  const warning = await deletePractice(deleteTarget.id);
+                  if (warning) toast.error(warning);
+                  else toast.success("Practice deleted.");
+                  setDeleteTarget(null);
+                  if (id === deleteTarget.id) setId(null);
+                } catch (cause) {
+                  toast.error(
+                    cause instanceof Error ? cause.message : "Unable to delete practice.",
+                  );
+                }
+              }}
+            >
+              Delete practice
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AdminLayout>
   );
 }

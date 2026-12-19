@@ -169,6 +169,7 @@ export interface AppState {
   paymentProducts: PaymentProduct[];
   practices: Practice[];
   posts: Post[];
+  adminPosts: Post[];
   notifications: AppNotification[];
   sentNotifications: SentNotification[];
   gazettes: Gazette[];

@@ -55,6 +55,7 @@ const emptyState = (): AppState => ({
   paymentProducts: [],
   practices: [],
   posts: [],
+  adminPosts: [],
   notifications: [],
   sentNotifications: [],
   gazettes: [],
@@ -64,6 +65,13 @@ const emptyState = (): AppState => ({
   loading: true,
   error: null,
 });
+
+export const isAdminRole = (role: string | null) => role === "admin" || role === "super_admin";
+
+function assertAdmin() {
+  if (!isAdminRole(state.role)) throw new Error("Only administrators may delete records.");
+}
+
 const serverState = emptyState();
 
 let state = emptyState();
@@ -327,9 +335,7 @@ async function loadState() {
   const reportsByPost = new Set(
     (reportRows ?? []).filter((row: Row) => row.status === "open").map((row: Row) => row.post_id),
   );
-  const posts: Post[] = (postRows ?? [])
-    .filter((row: Row) => row.status === "published")
-    .map((row: Row) => ({
+  const adminPosts: Post[] = (postRows ?? []).map((row: Row) => ({
     id: row.id,
     author: row.is_official ? "CVSZ" : (membersById.get(row.author_member_id)?.full_name ?? ""),
     authorId: row.author_member_id ?? row.author_user_id ?? "",
@@ -373,6 +379,9 @@ async function loadState() {
     pinned: Boolean(row.is_pinned),
     reported: Boolean(row.is_reported) || reportsByPost.has(row.id),
   }));
+  const posts: Post[] = (postRows ?? [])
+    .map((row: Row, index: number) => (row.status === "published" ? adminPosts[index] : null))
+    .filter((post: Post | null): post is Post => post !== null);
   const notifications: AppNotification[] = (notificationRows ?? []).map((row: Row) => ({
     id: row.id,
     title: row.title,
@@ -413,6 +422,9 @@ async function loadState() {
     })) as PaymentProduct[],
     practices,
     posts,
+    adminPosts: ["moderator", "registrar", "admin", "super_admin"].includes(role ?? "")
+      ? adminPosts
+      : [],
     notifications,
     sentNotifications: (campaignRows ?? []).map((row: Row) => ({
       id: row.id,
@@ -760,6 +772,87 @@ export async function saveMember(
   });
 }
 
+export async function deleteMember(id: string): Promise<string | null> {
+  assertAdmin();
+  const supabase = getSupabaseClient();
+  const [
+    { data: member, error: memberError },
+    { data: practices, error: practicesError },
+    { data: posts, error: postsError },
+  ] = await Promise.all([
+    supabase.from("members").select("photo_path").eq("id", id).maybeSingle(),
+    supabase.from("practices").select("id").eq("member_id", id),
+    supabase.from("posts").select("image_path").eq("author_member_id", id),
+  ]);
+  assertNoError(memberError);
+  assertNoError(practicesError);
+  assertNoError(postsError);
+
+  const { data: documents, error: documentsError } = practices?.length
+    ? await supabase
+        .from("practice_documents")
+        .select("storage_path")
+        .in(
+          "practice_id",
+          practices.map((practice: Row) => practice.id),
+        )
+    : { data: [], error: null };
+  assertNoError(documentsError);
+
+  await mutate(async () => {
+    const { error } = await supabase.rpc("admin_delete_member", { p_member_id: id });
+    assertNoError(error);
+  });
+
+  const memberFiles = [
+    ...(member?.photo_path ? [member.photo_path] : []),
+    ...(documents ?? []).map((document: Row) => document.storage_path),
+  ];
+  const postImages = (posts ?? [])
+    .map((post: Row) => post.image_path)
+    .filter((path: string | null): path is string => Boolean(path));
+  const cleanupTasks = [];
+  if (memberFiles.length) {
+    cleanupTasks.push(supabase.storage.from("member-files").remove(memberFiles));
+  }
+  if (postImages.length) {
+    cleanupTasks.push(supabase.storage.from("community-posts").remove(postImages));
+  }
+  const cleanupResults = await Promise.all(cleanupTasks);
+  const cleanupErrors = cleanupResults.flatMap((result) =>
+    result.error ? [result.error.message] : [],
+  );
+  return cleanupErrors.length
+    ? `The member and linked records were deleted, but uploaded files could not all be removed: ${cleanupErrors.join("; ")}`
+    : null;
+}
+
+export async function deleteMemberSubscription(memberId: string) {
+  assertAdmin();
+  return mutate(async () => {
+    const { error } = await getSupabaseClient().rpc("admin_clear_member_subscriptions", {
+      p_member_id: memberId,
+    });
+    assertNoError(error);
+  });
+}
+
+export async function deletePayment(id: string) {
+  assertAdmin();
+  return mutate(async () => {
+    const { error } = await getSupabaseClient().from("payments").delete().eq("id", id);
+    assertNoError(error);
+  });
+}
+
+export async function deletePaymentProduct(id: string) {
+  assertAdmin();
+  return mutate(async () => {
+    const { error } = await getSupabaseClient().from("payment_products").delete().eq("id", id);
+    assertNoError(error);
+  });
+}
+
 export async function savePractice(
   practice: Omit<Practice, "id" | "memberId" | "memberName" | "status" | "submitted"> & {
     id?: string;
@@ -806,6 +899,30 @@ export async function savePractice(
       assertNoError(documentError);
     }
   });
+}
+
+export async function deletePractice(id: string): Promise<string | null> {
+  assertAdmin();
+  const supabase = getSupabaseClient();
+  const { data: documents, error: documentsError } = await supabase
+    .from("practice_documents")
+    .select("storage_path")
+    .eq("practice_id", id);
+  assertNoError(documentsError);
+
+  await mutate(async () => {
+    const { error } = await supabase.from("practices").delete().eq("id", id);
+    assertNoError(error);
+  });
+
+  const paths = (documents ?? []).map((document: Row) => document.storage_path);
+  if (paths.length) {
+    const { error } = await supabase.storage.from("member-files").remove(paths);
+    if (error) {
+      return `The practice was deleted, but its uploaded documents could not be removed: ${error.message}`;
+    }
+  }
+  return null;
 }
 
 export async function addPost(
@@ -905,7 +1022,8 @@ export async function reportPost(id: string) {
 }
 
 export async function togglePin(id: string) {
-  const post = state.posts.find((item) => item.id === id);
+  const post =
+    state.posts.find((item) => item.id === id) ?? state.adminPosts.find((item) => item.id === id);
   if (!post) throw new Error("This post is no longer available.");
   return mutate(async () => {
     const { error } = await getSupabaseClient()
@@ -969,7 +1087,10 @@ export async function removePost(id: string) {
       .eq("id", id)
       .single();
     assertNoError(postError);
-    if (post?.author_member_id !== state.currentMemberId) {
+    if (
+      post?.author_member_id !== state.currentMemberId &&
+      !["moderator", "registrar", "admin", "super_admin"].includes(state.role ?? "")
+    ) {
       throw new Error("Only the post author or a Council moderator may remove this post.");
     }
     const { error } = await getSupabaseClient()
@@ -978,6 +1099,31 @@ export async function removePost(id: string) {
       .eq("id", id);
     assertNoError(error);
   });
+}
+
+export async function deletePost(id: string): Promise<string | null> {
+  assertAdmin();
+  const supabase = getSupabaseClient();
+  const { data: post, error: postError } = await supabase
+    .from("posts")
+    .select("image_path")
+    .eq("id", id)
+    .maybeSingle();
+  assertNoError(postError);
+  if (!post) throw new Error("This post is no longer available.");
+
+  await mutate(async () => {
+    const { error } = await supabase.from("posts").delete().eq("id", id);
+    assertNoError(error);
+  });
+
+  if (post.image_path) {
+    const { error } = await supabase.storage.from("community-posts").remove([post.image_path]);
+    if (error) {
+      return `The post was deleted, but its uploaded image could not be removed: ${error.message}`;
+    }
+  }
+  return null;
 }
 
 export async function markRead(id: string) {
@@ -1161,6 +1307,7 @@ export async function publishNotification(input: {
 }
 
 export async function deleteNotificationCampaign(id: string) {
+  assertAdmin();
   return mutate(async () => {
     const { error } = await getSupabaseClient()
       .from("notification_campaigns")
@@ -1249,6 +1396,14 @@ export async function publishGazette(year: number, _count: number) {
   const { error } = await getSupabaseClient().rpc("publish_gazette", { p_year: year });
   assertNoError(error);
   await refreshStore();
+}
+
+export async function deleteGazette(year: number) {
+  assertAdmin();
+  return mutate(async () => {
+    const { error } = await getSupabaseClient().from("gazettes").delete().eq("year", year);
+    assertNoError(error);
+  });
 }
 
 export async function updateSettings(patch: Partial<Settings>) {

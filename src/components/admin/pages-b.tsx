@@ -52,15 +52,18 @@ import { sendEmailFromSession, shouldSendSmsWithEmail } from "@/lib/email";
 import {
   useAppState,
   publishGazette,
+  deleteGazette,
   publishNotification,
   publishSmsCampaign,
   togglePin,
   removePost,
+  deletePost,
   dismissReport,
   addPost,
   updateSettings,
   deleteNotificationCampaign,
   getNotificationCampaignMemberIds,
+  isAdminRole,
 } from "@/lib/app-store";
 import { money, fmtDate, fmtLong, downloadFile, toCsv, timeAgo } from "@/lib/format";
 import type { Member, PostCategory } from "@/lib/types";
@@ -77,6 +80,7 @@ export function GazettePage() {
   const [preview, setPreview] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<number | null>(null);
   const eligible = state.members
     .filter(gazetteEligible)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -136,6 +140,12 @@ export function GazettePage() {
           <Button variant="outline" onClick={() => setPreview(true)}>
             Preview Register
           </Button>
+          {gazette && isAdminRole(state.role) && (
+            <Button variant="destructive" onClick={() => setDeleteTarget(year)}>
+              <Trash2 />
+              Delete Gazette
+            </Button>
+          )}
           <Button variant="gold" onClick={() => setConfirm(true)}>
             Publish Gazette
           </Button>
@@ -280,6 +290,39 @@ export function GazettePage() {
               }}
             >
               {publishing ? "Publishing…" : "Publish"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Gazette {deleteTarget}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes the published register and its entries from public view.
+              Audit logs are retained.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={async (event) => {
+                event.preventDefault();
+                if (deleteTarget === null) return;
+                try {
+                  await deleteGazette(deleteTarget);
+                  toast.success(`Gazette ${deleteTarget} deleted.`);
+                  setDeleteTarget(null);
+                } catch (cause) {
+                  toast.error(cause instanceof Error ? cause.message : "Unable to delete Gazette.");
+                }
+              }}
+            >
+              Delete Gazette
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -582,10 +625,7 @@ export function NotificationArchivePage() {
           body: item.body,
           category: dbEmailCategory(item.category),
           recipients: item.recipientGroup as
-            | "all_members"
-            | "active_members"
-            | "outstanding_subscriptions"
-            | "selected_members",
+            "all_members" | "active_members" | "outstanding_subscriptions" | "selected_members",
           memberIds,
           sendSms: shouldSendSmsWithEmail(item.category),
         });
@@ -622,7 +662,9 @@ export function NotificationArchivePage() {
       toast.success("Notification campaign deleted.");
       setDeleteId(null);
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "Unable to delete notification campaign.");
+      toast.error(
+        cause instanceof Error ? cause.message : "Unable to delete notification campaign.",
+      );
     }
   };
 
@@ -637,7 +679,10 @@ export function NotificationArchivePage() {
         </Button>
       </div>
       <Card className="p-0">
-        <Table searchable head={["Title", "Category", "Recipients", "Created", "Channel", "Actions"]}>
+        <Table
+          searchable
+          head={["Title", "Category", "Recipients", "Created", "Channel", "Actions"]}
+        >
           {state.sentNotifications.map((item) => (
             <tr key={item.id}>
               <td>
@@ -659,10 +704,12 @@ export function NotificationArchivePage() {
                     <RefreshCw />
                     {resendingId === item.id ? "Resending…" : "Resend"}
                   </Button>
-                  <Button size="sm" variant="destructive" onClick={() => setDeleteId(item.id)}>
-                    <Trash2 />
-                    Delete
-                  </Button>
+                  {isAdminRole(state.role) && (
+                    <Button size="sm" variant="destructive" onClick={() => setDeleteId(item.id)}>
+                      <Trash2 />
+                      Delete
+                    </Button>
+                  )}
                 </div>
               </td>
             </tr>
@@ -676,14 +723,13 @@ export function NotificationArchivePage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete notification campaign?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the campaign and its delivery history. It does not undo notifications already read by members.
+              This removes the campaign record. Delivery logs and notifications already received by
+              members are retained.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void remove()}>
-              Delete
-            </AlertDialogAction>
+            <AlertDialogAction onClick={() => void remove()}>Delete</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -698,7 +744,10 @@ export function CommunityAdminPage() {
   const [del, setDel] = useState<string | null>(null);
   const [compose, setCompose] = useState(false);
   const [newCat, setNewCat] = useState("");
-  const rows = s.posts.filter(
+  const canModeratePosts = ["moderator", "registrar", "admin", "super_admin"].includes(
+    s.role ?? "",
+  );
+  const rows = s.adminPosts.filter(
     (p) =>
       (f === "All" || (f === "Reported" ? p.reported : f === "Official" ? p.official : p.pinned)) &&
       `${p.title} ${p.author}`.toLowerCase().includes(q.toLowerCase()),
@@ -814,15 +863,24 @@ export function CommunityAdminPage() {
                       Dismiss Report
                     </Button>
                   )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-destructive"
-                    onClick={() => setDel(p.id)}
-                  >
-                    <Trash2 />
-                    Remove
-                  </Button>
+                  {isAdminRole(s.role) ? (
+                    <Button size="sm" variant="destructive" onClick={() => setDel(p.id)}>
+                      <Trash2 />
+                      Delete
+                    </Button>
+                  ) : (
+                    canModeratePosts && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive"
+                        onClick={() => setDel(p.id)}
+                      >
+                        <Trash2 />
+                        Remove
+                      </Button>
+                    )
+                  )}
                 </div>
               </Card>
             ))}
@@ -835,18 +893,20 @@ export function CommunityAdminPage() {
             {s.settings.communityCategories.map((c) => (
               <li key={c} className="flex justify-between items-center text-sm border-b pb-2">
                 {c}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title={`Remove ${c}`}
-                  onClick={() =>
-                    void saveCommunityCategories(
-                      s.settings.communityCategories.filter((x) => x !== c),
-                    )
-                  }
-                >
-                  <X />
-                </Button>
+                {isAdminRole(s.role) && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title={`Remove ${c}`}
+                    onClick={() =>
+                      void saveCommunityCategories(
+                        s.settings.communityCategories.filter((x) => x !== c),
+                      )
+                    }
+                  >
+                    <X />
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -888,9 +948,13 @@ export function CommunityAdminPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove this post?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {isAdminRole(s.role) ? "Permanently delete this post?" : "Remove this post?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              It will be removed from the community feed for all members.
+              {isAdminRole(s.role)
+                ? "This permanently deletes the post and its comments. Audit and delivery logs are retained."
+                : "It will be removed from the community feed for all members."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -900,15 +964,21 @@ export function CommunityAdminPage() {
                 event.preventDefault();
                 if (!del) return;
                 try {
-                  await removePost(del);
-                  toast.success("Post removed.");
+                  if (isAdminRole(s.role)) {
+                    const warning = await deletePost(del);
+                    if (warning) toast.error(warning);
+                    else toast.success("Post deleted.");
+                  } else {
+                    await removePost(del);
+                    toast.success("Post removed.");
+                  }
                   setDel(null);
                 } catch (cause) {
                   toast.error(cause instanceof Error ? cause.message : "Unable to remove post.");
                 }
               }}
             >
-              Remove
+              {isAdminRole(s.role) ? "Delete Post" : "Remove"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1223,18 +1293,20 @@ export function SettingsPage() {
               {settings.categories.map((item) => (
                 <li key={item} className="flex justify-between items-center border-b py-2 text-sm">
                   {item}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title={`Remove ${item}`}
-                    onClick={() =>
-                      void changeSettings({
-                        categories: settings.categories.filter((value) => value !== item),
-                      })
-                    }
-                  >
-                    <X />
-                  </Button>
+                  {isAdminRole(state.role) && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title={`Remove ${item}`}
+                      onClick={() =>
+                        void changeSettings({
+                          categories: settings.categories.filter((value) => value !== item),
+                        })
+                      }
+                    >
+                      <X />
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
