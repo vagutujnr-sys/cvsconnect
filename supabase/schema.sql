@@ -2074,6 +2074,8 @@ alter table public.notification_deliveries
   drop constraint if exists notification_deliveries_campaign_id_fkey,
   drop constraint if exists notification_deliveries_member_id_fkey;
 alter table public.notification_deliveries
+  alter column campaign_id drop not null;
+alter table public.notification_deliveries
   add constraint notification_deliveries_campaign_id_fkey
     foreign key (campaign_id) references public.notification_campaigns(id) on delete set null,
   add constraint notification_deliveries_member_id_fkey
