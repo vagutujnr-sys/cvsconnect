@@ -1,9 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createRequire } from "node:module";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { Paynow, Payment } from "paynow";
 import { hasPaymentProfile, isEcoCashPhoneNumber, isSavedPaymentEmail } from "./member-payment";
-
-const require = createRequire(import.meta.url);
 
 interface PaynowInitResponse {
   success: boolean;
@@ -28,31 +26,6 @@ interface PaynowStatusResponse {
   paynowReference?: string;
   reference?: string;
   error?: string;
-}
-
-interface PaynowSdkPayment {
-  add(name: string, amount: number, quantity?: number): PaynowSdkPayment;
-}
-
-interface PaynowSdk {
-  createPayment(reference: string, email: string): PaynowSdkPayment;
-  sendMobile(
-    payment: PaynowSdkPayment,
-    phone: string,
-    method: "ecocash" | "innbucks",
-  ): Promise<PaynowInitResponse | undefined>;
-  send(payment: PaynowSdkPayment): Promise<PaynowInitResponse | undefined>;
-  pollTransaction(pollUrl: string): Promise<PaynowStatusResponse | undefined>;
-}
-
-interface PaynowSdkModule {
-  Paynow: new (
-    integrationId: string,
-    integrationKey: string,
-    resultUrl: string,
-    returnUrl: string,
-  ) => PaynowSdk;
-  Payment: new (reference: string, email: string) => PaynowSdkPayment;
 }
 
 type PaynowStatus = "pending" | "paid" | "failed" | "cancelled" | "expired";
@@ -143,7 +116,6 @@ async function submitPaynow(
   integrationKey: string,
   method: "ecocash" | "innbucks" | "card",
 ) {
-  const { Paynow, Payment } = require("paynow") as PaynowSdkModule;
   const paynow = new Paynow(fields.id, integrationKey, fields.resulturl, fields.returnurl);
   const amount = Number(fields.amount);
   const payment = new Payment(fields.reference, fields.authemail);
@@ -415,7 +387,6 @@ export async function refreshPayment(accessToken: string, paymentId: string) {
   if (attemptError || !attempt?.poll_url)
     throw new Error("Paynow checkout details are unavailable.");
 
-  const { Paynow } = require("paynow") as PaynowSdkModule;
   const paynow = new Paynow(
     config.integrationId,
     config.integrationKey,
