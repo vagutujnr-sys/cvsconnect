@@ -1,7 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { Paynow, Payment } from "paynow";
-import { hasPaymentProfile, isEcoCashPhoneNumber, isSavedPaymentEmail } from "./member-payment";
+import {
+  hasPaymentProfile,
+  isEcoCashPhoneNumber,
+  isSavedPaymentEmail,
+  PAYNOW_TEST_SCENARIOS,
+  type PaynowTestScenario,
+} from "./member-payment";
 
 interface PaynowInitResponse {
   success: boolean;
@@ -35,6 +41,7 @@ type PaynowEnvironment = {
   PAYNOW_RETURN_URL?: string;
   PAYNOW_RESULT_URL?: string;
   PAYNOW_AUTH_EMAIL?: string;
+  PAYNOW_TEST_MODE?: string;
   APP_BASE_URL?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
@@ -62,12 +69,23 @@ function getPaynowSettings() {
   if (!env.PAYNOW_INTEGRATION_ID || !env.PAYNOW_INTEGRATION_KEY || !returnUrl || !resultUrl) {
     throw new Error("Paynow is not configured. Contact the Registrar.");
   }
+  const testMode = env.PAYNOW_TEST_MODE?.trim().toLowerCase() === "true";
+  const authEmail = env.PAYNOW_AUTH_EMAIL?.trim() ?? "";
+  if (authEmail && !isSavedPaymentEmail(authEmail)) {
+    throw new Error("PAYNOW_AUTH_EMAIL must be a valid merchant account email address.");
+  }
+  if (testMode && !authEmail) {
+    throw new Error(
+      "Set PAYNOW_AUTH_EMAIL to the Paynow merchant account email before enabling test mode.",
+    );
+  }
   return {
     integrationId: env.PAYNOW_INTEGRATION_ID,
     integrationKey: env.PAYNOW_INTEGRATION_KEY,
-    authEmail: env.PAYNOW_AUTH_EMAIL?.trim() || null,
+    authEmail: authEmail || null,
     returnUrl,
     resultUrl,
+    testMode,
   };
 }
 
@@ -199,6 +217,7 @@ export async function initiatePayment(
   accessToken: string,
   productId?: string,
   method: "ecocash" | "innbucks" | "card" = "ecocash",
+  testScenario: PaynowTestScenario = "success",
 ) {
   const client = getServiceClient();
   const member = await authenticatedMember(client, accessToken);
@@ -237,7 +256,12 @@ export async function initiatePayment(
   }
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("The payment amount is invalid.");
   const email = validPaymentEmail(member.email);
-  const phone = method === "card" ? "" : ecocashPhone(member.phone);
+  const phone =
+    method === "card"
+      ? ""
+      : config.testMode && method === "ecocash"
+        ? PAYNOW_TEST_SCENARIOS[testScenario].phone
+        : ecocashPhone(member.phone);
 
   const reference = `CVSZ-${Date.now()}-${randomBytes(4).toString("hex").toUpperCase()}`;
   const { data: payment, error: paymentError } = await client
@@ -294,6 +318,12 @@ export async function initiatePayment(
     await client.from("payments").update({ status: "failed" }).eq("id", payment.id);
     throw error;
   }
+}
+
+export async function getPaynowTestMode(accessToken: string) {
+  const client = getServiceClient();
+  await authenticatedMember(client, accessToken);
+  return getPaynowSettings().testMode;
 }
 
 function normalizePaynowStatus(value: string | null): PaynowStatus {

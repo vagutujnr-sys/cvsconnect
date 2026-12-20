@@ -37,8 +37,15 @@ import {
   useAppState,
   useCurrentMember,
 } from "@/lib/app-store";
+import { getPaynowTestModeFromSession } from "@/lib/paynow";
 import { money, fmtDate, fmtLong } from "@/lib/format";
-import { hasPaymentProfile, isEcoCashPhoneNumber, isSavedPaymentEmail } from "@/lib/member-payment";
+import {
+  hasPaymentProfile,
+  isEcoCashPhoneNumber,
+  isSavedPaymentEmail,
+  PAYNOW_TEST_SCENARIOS,
+  type PaynowTestScenario,
+} from "@/lib/member-payment";
 import type { Payment } from "@/lib/types";
 
 export function HomePage() {
@@ -210,13 +217,42 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
   const [paymentId, setPaymentId] = useState("");
   const [productId, setProductId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"ecocash" | "innbucks" | "card">("ecocash");
+  const [paynowTestMode, setPaynowTestMode] = useState<boolean | null>(null);
+  const [testModeError, setTestModeError] = useState("");
+  const [testScenario, setTestScenario] = useState<PaynowTestScenario>("success");
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setPaynowTestMode(null);
+    setTestModeError("");
+    getPaynowTestModeFromSession()
+      .then((testMode) => {
+        if (active) setPaynowTestMode(testMode);
+      })
+      .catch((cause) => {
+        if (active) {
+          setTestModeError(
+            cause instanceof Error ? cause.message : "Unable to check Paynow settings.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
   const selectedProduct = s.paymentProducts.find(
     (product) => product.id === productId && product.active,
   );
   const amount = selectedProduct?.amount ?? s.settings.annualFee;
-  const canStartEcoCash = isEcoCashPhoneNumber(me.phone) && isSavedPaymentEmail(me.email);
-  const canStartInnbucks = isEcoCashPhoneNumber(me.phone) && isSavedPaymentEmail(me.email);
-  const canStartCard = isSavedPaymentEmail(me.email);
+  const canStartEcoCash =
+    (paynowTestMode === true ||
+      (paynowTestMode === false && isEcoCashPhoneNumber(me.phone))) &&
+    isSavedPaymentEmail(me.email);
+  const canStartInnbucks =
+    paynowTestMode === false &&
+    isEcoCashPhoneNumber(me.phone) &&
+    isSavedPaymentEmail(me.email);
+  const canStartCard = paynowTestMode !== null && isSavedPaymentEmail(me.email);
   const canStart =
     paymentMethod === "ecocash"
       ? canStartEcoCash
@@ -230,7 +266,11 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
     setInnbucksInfo(null);
     setPaymentId("");
     try {
-      const checkout = await startPaynowPayment(selectedProduct?.id, paymentMethod);
+      const checkout = await startPaynowPayment(
+        selectedProduct?.id,
+        paymentMethod,
+        testScenario,
+      );
       setPaymentId(checkout.paymentId);
       setInstructions(checkout.instructions);
       setInnbucksInfo(checkout.innbucksInfo);
@@ -298,10 +338,43 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
             disabled={!!paymentId}
           >
             <option value="ecocash">EcoCash</option>
-            <option value="innbucks">Innbucks</option>
+            <option value="innbucks" disabled={paynowTestMode === true}>
+              Innbucks{paynowTestMode === true ? " (not available in test mode)" : ""}
+            </option>
             <option value="card">Visa / Mastercard</option>
           </select>
         </Field>
+        {paynowTestMode === true && (
+          <div className="rounded-md border border-primary/30 bg-soft-green p-3 text-sm">
+            <p className="font-semibold">Paynow test mode is enabled</p>
+            {paymentMethod === "ecocash" ? (
+              <Field label="Simulated EcoCash result">
+                <select
+                  value={testScenario}
+                  onChange={(event) => setTestScenario(event.target.value as PaynowTestScenario)}
+                  className={inputClass}
+                  disabled={!!paymentId}
+                >
+                  {Object.entries(PAYNOW_TEST_SCENARIOS).map(([key, scenario]) => (
+                    <option key={key} value={key}>
+                      {scenario.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : paymentMethod === "card" ? (
+              <p className="mt-1">
+                Sign in to Paynow with the merchant account used to create this integration, then
+                choose <strong>TESTING: Faked Success</strong>.
+              </p>
+            ) : (
+              <p className="mt-1">
+                Paynow does not document an Innbucks test scenario. Choose EcoCash or Visa /
+                Mastercard to test.
+              </p>
+            )}
+          </div>
+        )}
         <div className="p-4 bg-secondary rounded-lg flex justify-between items-center">
           <div>
             <p className="text-xs text-muted-foreground">
@@ -327,7 +400,7 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
               : "You will be securely redirected to Paynow to complete Visa or Mastercard checkout."}{" "}
           The app records it after Paynow verifies the result.
         </p>
-        {!canStart && (
+        {!canStart && paynowTestMode !== null && (
           <div className="rounded-md border border-amber-500/40 bg-amber-50 p-3 text-sm text-amber-950">
             {!isSavedPaymentEmail(me.email) ? (
               <p>
@@ -349,6 +422,11 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
             ) : null}
           </div>
         )}
+        {testModeError && (
+          <p role="alert" className="text-sm text-destructive">
+            Could not verify Paynow settings: {testModeError}
+          </p>
+        )}
         {instructions && (
           <div className="rounded-lg border border-primary/30 bg-soft-green p-4">
             <p className="font-semibold text-sm">
@@ -359,7 +437,11 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
             <p role="status" className="mt-2 text-sm">
               {instructions}
             </p>
-            <p className="mt-2 text-xs text-muted-foreground">Registered number: {me.phone}</p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {paynowTestMode === true
+                ? `Test number: ${PAYNOW_TEST_SCENARIOS[testScenario].phone}`
+                : `Registered number: ${me.phone}`}
+            </p>
           </div>
         )}
         {innbucksInfo && (

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
 import { initiatePaynowPayment, refreshPaynowPayment } from "@/lib/paynow";
+import type { PaynowTestScenario } from "@/lib/member-payment";
 import {
   sendCommunityEmailFromSession,
   sendEmailFromSession,
@@ -1303,12 +1304,13 @@ export async function setPaymentStatus(id: string, status: PaymentStatus) {
 export async function startPaynowPayment(
   productId?: string,
   method: "ecocash" | "innbucks" | "card" = "ecocash",
+  testScenario?: PaynowTestScenario,
 ) {
   const { data, error } = await getSupabaseClient().auth.getSession();
   assertNoError(error);
   if (!data.session) throw new Error("Sign in again before making a payment.");
   return initiatePaynowPayment({
-    data: { accessToken: data.session.access_token, productId, method },
+    data: { accessToken: data.session.access_token, productId, method, testScenario },
   });
 }
 

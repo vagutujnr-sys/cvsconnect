@@ -1,3 +1,12 @@
+export const PAYNOW_TEST_SCENARIOS = {
+  success: { phone: "0771111111", label: "Faked success (~5 seconds)" },
+  delayed_success: { phone: "0772222222", label: "Delayed success (~30 seconds)" },
+  user_cancelled: { phone: "0773333333", label: "User cancelled (~30 seconds)" },
+  insufficient_balance: { phone: "0774444444", label: "Insufficient balance" },
+} as const;
+
+export type PaynowTestScenario = keyof typeof PAYNOW_TEST_SCENARIOS;
+
 export function hasPaymentProfile(
   fullName: string | null | undefined,
   nationalId: string | null | undefined,

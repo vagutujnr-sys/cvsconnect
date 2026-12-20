@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hasPaymentProfile, isEcoCashPhoneNumber, isSavedPaymentEmail } from "@/lib/member-payment";
+import {
+  hasPaymentProfile,
+  isEcoCashPhoneNumber,
+  isSavedPaymentEmail,
+  PAYNOW_TEST_SCENARIOS,
+} from "@/lib/member-payment";
 
 describe("annual subscription payment profile requirements", () => {
   it("requires both a full name and a National ID number", () => {
@@ -20,6 +25,15 @@ describe("annual subscription payment profile requirements", () => {
       expect(isSavedPaymentEmail("vet@example.com")).toBe(true);
       expect(isSavedPaymentEmail("263771234567@cvsz.member.invalid")).toBe(false);
       expect(isSavedPaymentEmail("")).toBe(false);
+    });
+
+    it("uses only Paynow's documented EcoCash test numbers", () => {
+      expect(Object.values(PAYNOW_TEST_SCENARIOS).map(({ phone }) => phone)).toEqual([
+        "0771111111",
+        "0772222222",
+        "0773333333",
+        "0774444444",
+      ]);
     });
   });
 });
