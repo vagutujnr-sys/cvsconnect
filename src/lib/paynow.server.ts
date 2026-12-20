@@ -382,7 +382,17 @@ export async function handlePaynowResult(body: URLSearchParams) {
     p_provider_reference: body.get("paynowreference") ?? "",
     p_status: status,
   });
-  if (error) throw new Error("Unable to save the verified Paynow result.");
+  if (error) {
+    console.error("Unable to save verified Paynow callback status.", {
+      paymentReference: reference,
+      status,
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    throw new Error("Unable to save the verified Paynow result.");
+  }
   if (status === "paid") {
     const { sendPaymentReceiptEmail } = await import("./email.server");
     try {
@@ -451,7 +461,19 @@ export async function refreshPayment(accessToken: string, paymentId: string) {
     p_provider_reference: providerReference,
     p_status: status,
   });
-  if (error) throw new Error("The verified Paynow status could not be saved.");
+  if (error) {
+    console.error("Unable to save verified Paynow polling status.", {
+      paymentId: payment.id,
+      status,
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    throw new Error(
+      `The verified Paynow status could not be saved (${error.code || "database error"}).`,
+    );
+  }
   if (status === "paid") {
     const { sendPaymentReceiptEmail } = await import("./email.server");
     try {
