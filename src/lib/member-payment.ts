@@ -1,3 +1,5 @@
+const MEMBER_UNPAID_PAYMENT_VISIBILITY_MS = 24 * 60 * 60 * 1000;
+
 export const PAYNOW_TEST_SCENARIOS = {
   success: { phone: "0771111111", label: "Faked success (~5 seconds)" },
   delayed_success: { phone: "0772222222", label: "Delayed success (~30 seconds)" },
@@ -6,6 +8,16 @@ export const PAYNOW_TEST_SCENARIOS = {
 } as const;
 
 export type PaynowTestScenario = keyof typeof PAYNOW_TEST_SCENARIOS;
+
+export function isVisibleInMemberPaymentHistory(
+  status: string,
+  date: string,
+  now = Date.now(),
+) {
+  if (status === "Paid" || status === "Refunded") return true;
+  const createdAt = Date.parse(date);
+  return !Number.isFinite(createdAt) || now < createdAt + MEMBER_UNPAID_PAYMENT_VISIBILITY_MS;
+}
 
 export function hasPaymentProfile(
   fullName: string | null | undefined,

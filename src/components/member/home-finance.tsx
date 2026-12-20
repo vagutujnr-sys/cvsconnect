@@ -43,6 +43,7 @@ import {
   hasPaymentProfile,
   isEcoCashPhoneNumber,
   isSavedPaymentEmail,
+  isVisibleInMemberPaymentHistory,
   PAYNOW_TEST_SCENARIOS,
   type PaynowTestScenario,
 } from "@/lib/member-payment";
@@ -500,7 +501,10 @@ export function SubscriptionPage() {
   const [pay, setPay] = useState(false);
   const canPay = hasPaymentProfile(me.name, me.idNumber);
   const history = s.payments.filter(
-    (p) => p.memberId === me.id && p.description.toLowerCase().includes("subscription"),
+    (p) =>
+      p.memberId === me.id &&
+      p.description.toLowerCase().includes("subscription") &&
+      isVisibleInMemberPaymentHistory(p.status, p.date),
   );
   return (
     <MemberLayout title="Subscriptions">
@@ -617,7 +621,9 @@ export function PaymentsPage({
       )
       .finally(() => setCheckingPayment(false));
   }, []);
-  const all = s.payments.filter((p) => p.memberId === me.id);
+  const all = s.payments.filter(
+    (p) => p.memberId === me.id && isVisibleInMemberPaymentHistory(p.status, p.date),
+  );
   const rows = all.filter(
     (p) =>
       (filter === "All" || p.status === filter) &&

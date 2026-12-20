@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   hasPaymentProfile,
   isEcoCashPhoneNumber,
+  isVisibleInMemberPaymentHistory,
   isSavedPaymentEmail,
   PAYNOW_TEST_SCENARIOS,
 } from "@/lib/member-payment";
@@ -12,6 +13,18 @@ describe("annual subscription payment profile requirements", () => {
     expect(hasPaymentProfile("Dr. Example", "")).toBe(false);
     expect(hasPaymentProfile("", "12345678")).toBe(false);
     expect(hasPaymentProfile("  ", "  ")).toBe(false);
+  });
+
+  it("hides unpaid payment attempts after 24 hours but keeps paid history", () => {
+    const now = Date.parse("2026-12-20T12:00:00.000Z");
+    const recent = "2026-12-20T11:59:59.000Z";
+    const old = "2026-12-19T11:59:59.000Z";
+
+    expect(isVisibleInMemberPaymentHistory("Pending", recent, now)).toBe(true);
+    expect(isVisibleInMemberPaymentHistory("Pending", old, now)).toBe(false);
+    expect(isVisibleInMemberPaymentHistory("Failed", old, now)).toBe(false);
+    expect(isVisibleInMemberPaymentHistory("Paid", old, now)).toBe(true);
+    expect(isVisibleInMemberPaymentHistory("Refunded", old, now)).toBe(true);
   });
 
   describe("EcoCash payment contact requirements", () => {

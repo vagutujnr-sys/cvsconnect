@@ -176,7 +176,8 @@ create table if not exists public.payments (
   )
 );
 alter table public.payments
-  add column if not exists product_id uuid references public.payment_products(id) on delete set null;
+  add column if not exists product_id uuid references public.payment_products(id) on delete set null,
+  add column if not exists provider_reference text;
 create index if not exists payments_member_created_idx
   on public.payments (member_id, created_at desc);
 create index if not exists payments_status_created_idx

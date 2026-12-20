@@ -44,6 +44,7 @@ import {
 } from "@/lib/app-store";
 import { fmtDate, fmtLong, downloadFile } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
+import { isVisibleInMemberPaymentHistory } from "@/lib/member-payment";
 import type { Member, Practice } from "@/lib/types";
 const services = [
   "Small Animal",
@@ -481,7 +482,9 @@ export function ProfilePage() {
   const practices = state.practices.filter((practice) => practice.memberId === member.id);
   const subscriptions = state.payments.filter(
     (payment) =>
-      payment.memberId === member.id && payment.description.toLowerCase().includes("subscription"),
+      payment.memberId === member.id &&
+      payment.description.toLowerCase().includes("subscription") &&
+      isVisibleInMemberPaymentHistory(payment.status, payment.date),
   );
 
   async function handlePhotoChange(event: React.ChangeEvent<HTMLInputElement>) {
