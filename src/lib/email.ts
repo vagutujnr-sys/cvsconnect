@@ -45,23 +45,8 @@ export const sendCommunityEmail = createServerFn({ method: "POST" })
 export const sendPaymentEmail = createServerFn({ method: "POST" })
   .validator(tokenSchema.extend({ paymentId: z.string().uuid() }))
   .handler(async ({ data }) => {
-    const { sendPaymentReceiptEmail } = await import("./email.server");
-    const client = getSupabaseClient();
-    const { data: userData, error } = await client.auth.getUser(data.accessToken);
-    if (error || !userData.user) throw new Error("Sign in again before sending a payment receipt.");
-    const { data: profile, error: profileError } = await client
-      .from("user_profiles")
-      .select("role")
-      .eq("id", userData.user.id)
-      .single();
-    if (
-      profileError ||
-      !profile ||
-      !["registrar", "finance", "moderator", "admin", "super_admin"].includes(profile.role)
-    ) {
-      throw new Error("Only Council staff may send payment receipts.");
-    }
-    return sendPaymentReceiptEmail(data.paymentId);
+    const { sendPaymentReceiptEmailForUser } = await import("./email.server");
+    return sendPaymentReceiptEmailForUser(data.accessToken, data.paymentId);
   });
 
 export async function sendEmailFromSession(

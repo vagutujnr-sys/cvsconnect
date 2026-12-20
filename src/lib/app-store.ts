@@ -285,6 +285,7 @@ async function loadState() {
     method: row.method ?? row.provider,
     status: paymentStatus(row.status),
     proof: Boolean(row.proof_path),
+    ...(row.proof_path ? { proofPath: row.proof_path } : {}),
     provider: row.provider,
   }));
   const documentsByPractice = new Map<string, string[]>();
@@ -1154,7 +1155,22 @@ export async function recordManualMemberPayment(input: {
   periodStart: string;
   periodEnd: string;
   paidAt: string;
+  proofFile?: File;
 }) {
+  const proofTypes: Record<string, string> = {
+    "application/pdf": "pdf",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+  };
+  const proofExtension = input.proofFile ? proofTypes[input.proofFile.type] : undefined;
+  if (input.proofFile && !proofExtension) {
+    throw new Error("Attach a PDF, JPEG, PNG, or WebP proof of payment.");
+  }
+  if (input.proofFile && input.proofFile.size > 5 * 1024 * 1024) {
+    throw new Error("Proof of payment must be 5 MB or smaller.");
+  }
+
   const supabase = getSupabaseClient();
   const { data, error } = await supabase.rpc("record_manual_member_payment", {
     p_member_id: input.memberId,
@@ -1168,6 +1184,29 @@ export async function recordManualMemberPayment(input: {
   if (!data) throw new Error("The manual payment could not be recorded.");
   const row = Array.isArray(data) ? data[0] : data;
   const paymentId = row.payment_id as string;
+  let proofError: string | undefined;
+  if (input.proofFile && proofExtension) {
+    const path = `${input.memberId}/payments/${paymentId}/proof-${crypto.randomUUID()}.${proofExtension}`;
+    try {
+      const proofPath = await uploadMemberFile(input.proofFile, path);
+      const { error: updateError } = await supabase
+        .from("payments")
+        .update({ proof_path: proofPath })
+        .eq("id", paymentId);
+      if (updateError) {
+        const { error: cleanupError } = await supabase.storage
+          .from("member-files")
+          .remove([proofPath]);
+        proofError = cleanupError
+          ? `Payment was recorded, but its proof could not be linked or cleaned up: ${updateError.message}; ${cleanupError.message}`
+          : `Payment was recorded, but its proof could not be linked: ${updateError.message}`;
+      }
+    } catch (cause) {
+      proofError = `Payment was recorded, but proof upload failed: ${
+        cause instanceof Error ? cause.message : "Unable to upload the proof file."
+      }`;
+    }
+  }
   let notificationError: string | undefined;
   try {
     await sendPaymentEmailFromSession(paymentId);
@@ -1180,6 +1219,7 @@ export async function recordManualMemberPayment(input: {
     paymentId,
     reference: row.payment_reference as string,
     notificationError,
+    proofError,
   };
 }
 

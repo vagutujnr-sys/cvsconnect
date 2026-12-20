@@ -577,3 +577,41 @@ export async function sendPaymentReceiptEmail(paymentId: string) {
     throw cause;
   }
 }
+
+export async function sendPaymentReceiptEmailForUser(accessToken: string, paymentId: string) {
+  const client = serviceClient();
+  const { data: userData, error: userError } = await client.auth.getUser(accessToken);
+  if (userError || !userData.user) throw new Error("Sign in again before sending a payment receipt.");
+
+  const { data: payment, error: paymentError } = await client
+    .from("payments")
+    .select("member_id")
+    .eq("id", paymentId)
+    .maybeSingle();
+  if (paymentError || !payment) throw new Error("Unable to load payment for the email receipt.");
+
+  const [{ data: profile, error: profileError }, { data: member, error: memberError }] =
+    await Promise.all([
+      client
+        .from("user_profiles")
+        .select("role")
+        .eq("id", userData.user.id)
+        .maybeSingle(),
+      client
+        .from("members")
+        .select("auth_user_id")
+        .eq("id", payment.member_id)
+        .maybeSingle(),
+    ]);
+  if (profileError || memberError) {
+    throw new Error("Unable to verify permission to send the payment receipt.");
+  }
+
+  const isStaff = profile !== null && staffRoles.includes(profile.role);
+  const isPaymentOwner = member?.auth_user_id === userData.user.id;
+  if (!isStaff && !isPaymentOwner) {
+    throw new Error("You can only send a receipt notification for your own payment.");
+  }
+
+  return sendPaymentReceiptEmail(paymentId);
+}

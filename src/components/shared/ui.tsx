@@ -8,7 +8,8 @@ import portrait from "@/assets/member_portrait.jpg";
 import cattle from "@/assets/cattle_pasture.jpg";
 import clinic from "@/assets/vet_clinic.jpg";
 import animals from "@/assets/farm_animals.jpg";
-import { initials, downloadFile, receiptHtml } from "@/lib/format";
+import { initials } from "@/lib/format";
+import { downloadReceiptPdf } from "@/lib/receipt";
 import type { Payment } from "@/lib/types";
 export const images = { cattle, clinic, animals, portrait, logo };
 export function Logo({ className = "h-12 w-12" }: { className?: string }) { return <img src={logo} alt="CVSZ Council crest" className={cn("object-contain shrink-0", className)} />; }
@@ -19,6 +20,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export const inputClass = "w-full rounded-md border border-input bg-background px-3 py-2.5 text-base font-normal outline-hidden focus:ring-2 focus:ring-ring/20 focus:border-primary md:text-sm";
 export function SearchBox({ value, onChange, placeholder = "Search…" }: { value: string; onChange: (s: string) => void; placeholder?: string }) { return <div className="relative min-w-0"><Search className="absolute left-3 top-3 text-muted-foreground" size={17} /><input aria-label={placeholder} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={cn(inputClass, "pl-10 pr-9")} />{value && <Button variant="ghost" size="icon" title="Clear search" className="absolute right-0 top-0" onClick={() => onChange("")}><X /></Button>}</div>; }
 export function Empty({ text = "No records found" }: { text?: string }) { return <div className="py-14 text-center text-muted-foreground"><FileText className="mx-auto mb-3" size={30} /><p className="text-sm">{text}</p></div>; }
-export function ReceiptButton({ payment, small = false }: { payment: Payment; small?: boolean }) { return <Button variant="ghost" size={small ? "icon" : "default"} title="Download receipt" onClick={() => downloadFile(`CVSZ-receipt-${payment.reference}.html`, receiptHtml(payment), "text/html")}><Download />{!small && "Download Receipt"}</Button>; }
+export function ReceiptButton({ payment, small = false }: { payment: Payment; small?: boolean }) { return <Button variant="ghost" size={small ? "icon" : "default"} title="Download receipt" onClick={() => downloadReceiptPdf(payment)}><Download />{!small && "Download Receipt"}</Button>; }
 export function SectionTitle({ title, action }: { title: string; action?: ReactNode }) { return <div className="flex justify-between items-center gap-3 mb-3"><h2 className="font-bold text-base">{title}</h2>{action}</div>; }
 export function FilterBar({ value, options, onChange }: { value: string; options: string[]; onChange: (s: string) => void }) { return <div className="flex gap-2 overflow-x-auto scrollbar-none pb-1">{options.map(o => <Button key={o} size="sm" variant={o === value ? "default" : "outline"} className="rounded-full shrink-0" onClick={() => onChange(o)}>{o}</Button>)}</div>; }

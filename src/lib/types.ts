@@ -45,6 +45,7 @@ export interface Payment {
   method: string;
   status: PaymentStatus;
   proof?: boolean;
+  proofPath?: string;
   provider?: string;
 }
 

@@ -72,6 +72,7 @@ import {
   setPaymentProductActive,
   updateSettings,
   recordManualMemberPayment,
+  signedMemberFileUrl,
   deleteMember,
   deleteMemberSubscription,
   deletePayment,
@@ -79,7 +80,8 @@ import {
   deletePractice,
   isAdminRole,
 } from "@/lib/app-store";
-import { money, fmtDate, fmtLong, timeAgo, downloadFile, receiptHtml } from "@/lib/format";
+import { money, fmtDate, fmtLong, timeAgo } from "@/lib/format";
+import { downloadReceiptPdf } from "@/lib/receipt";
 import type { Member, Payment, PaymentProduct, Practice } from "@/lib/types";
 
 export function DashboardPage() {
@@ -565,6 +567,7 @@ export function MembersPage({
               const periodEnd = String(form.get("periodEnd"));
               const paidAt = String(form.get("paidAt"));
               const method = String(form.get("method")).trim();
+              const proofFile = form.get("proofFile");
               if (!amount || amount <= 0) {
                 toast.error("Enter a valid payment amount.");
                 return;
@@ -581,23 +584,26 @@ export function MembersPage({
                   periodStart,
                   periodEnd,
                   paidAt: new Date(paidAt).toISOString(),
+                  ...(proofFile instanceof File && proofFile.size ? { proofFile } : {}),
                 });
-                downloadFile(
-                  `CVSZ-receipt-${result.reference}.html`,
-                  receiptHtml({
-                    reference: result.reference,
-                    memberName: recordPayment.name,
-                    description: `Annual subscription ${periodStart.slice(0, 4)} - ${periodEnd.slice(0, 4)}`,
-                    amount,
-                    date: fmtLong(paidAt.slice(0, 10)),
-                    method,
-                    status: "Paid",
-                  }),
-                  "text/html",
-                );
-                if (result.notificationError) {
+                downloadReceiptPdf({
+                  reference: result.reference,
+                  memberName: recordPayment.name,
+                  description: `Annual subscription ${periodStart.slice(0, 4)} - ${periodEnd.slice(0, 4)}`,
+                  amount,
+                  date: fmtLong(paidAt.slice(0, 10)),
+                  method,
+                  status: "Paid",
+                });
+                if (result.proofError || result.notificationError) {
+                  const errors = [
+                    result.proofError,
+                    result.notificationError
+                      ? `Email/SMS notification failed: ${result.notificationError}`
+                      : undefined,
+                  ].filter(Boolean);
                   toast.error(
-                    `Payment was recorded, but the member email/SMS notification failed: ${result.notificationError}`,
+                    `Payment was recorded and receipt generated. ${errors.join(" ")}`,
                   );
                 } else {
                   toast.success("Payment recorded, subscription activated, and member notified.");
@@ -653,6 +659,14 @@ export function MembersPage({
                 type="datetime-local"
                 required
                 defaultValue={new Date().toISOString().slice(0, 16)}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Proof of payment (optional, PDF or image; max 5 MB)">
+              <input
+                name="proofFile"
+                type="file"
+                accept="application/pdf,image/jpeg,image/png,image/webp"
                 className={inputClass}
               />
             </Field>
@@ -1141,6 +1155,7 @@ export function SubscriptionsPage() {
               const periodEnd = String(form.get("periodEnd"));
               const paidAt = String(form.get("paidAt"));
               const method = String(form.get("method"));
+              const proofFile = form.get("proofFile");
               if (!amount || amount <= 0) {
                 toast.error("Enter a valid payment amount.");
                 return;
@@ -1157,23 +1172,26 @@ export function SubscriptionsPage() {
                   periodStart,
                   periodEnd,
                   paidAt: new Date(paidAt).toISOString(),
+                  ...(proofFile instanceof File && proofFile.size ? { proofFile } : {}),
                 });
-                downloadFile(
-                  `CVSZ-receipt-${result.reference}.html`,
-                  receiptHtml({
-                    reference: result.reference,
-                    memberName: recordPayment.name,
-                    description: `Annual subscription ${periodStart.slice(0, 4)} - ${periodEnd.slice(0, 4)}`,
-                    amount,
-                    date: fmtLong(paidAt.slice(0, 10)),
-                    method,
-                    status: "Paid",
-                  }),
-                  "text/html",
-                );
-                if (result.notificationError) {
+                downloadReceiptPdf({
+                  reference: result.reference,
+                  memberName: recordPayment.name,
+                  description: `Annual subscription ${periodStart.slice(0, 4)} - ${periodEnd.slice(0, 4)}`,
+                  amount,
+                  date: fmtLong(paidAt.slice(0, 10)),
+                  method,
+                  status: "Paid",
+                });
+                if (result.proofError || result.notificationError) {
+                  const errors = [
+                    result.proofError,
+                    result.notificationError
+                      ? `Email/SMS notification failed: ${result.notificationError}`
+                      : undefined,
+                  ].filter(Boolean);
                   toast.error(
-                    `Payment was recorded, but the member email/SMS notification failed: ${result.notificationError}`,
+                    `Payment was recorded and receipt generated. ${errors.join(" ")}`,
                   );
                 } else {
                   toast.success("Payment recorded. The member has been notified.");
@@ -1229,6 +1247,14 @@ export function SubscriptionsPage() {
                 type="datetime-local"
                 required
                 defaultValue={new Date().toISOString().slice(0, 16)}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Proof of payment (optional, PDF or image; max 5 MB)">
+              <input
+                name="proofFile"
+                type="file"
+                accept="application/pdf,image/jpeg,image/png,image/webp"
                 className={inputClass}
               />
             </Field>
@@ -1389,6 +1415,7 @@ export function PaymentsAdminPage({
 }) {
   const s = useAppState();
   const [d, setD] = useState<Payment | null>(null);
+  const [proofLink, setProofLink] = useState<{ paymentId: string; url: string } | null>(null);
   const [confirm, setConfirm] = useState<Payment | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Payment | null>(null);
   const rows = s.payments.filter(
@@ -1451,7 +1478,10 @@ export function PaymentsAdminPage({
       {!rows.length && <Empty />}
       <Modal
         open={!!cur}
-        onClose={() => setD(null)}
+        onClose={() => {
+          setD(null);
+          setProofLink(null);
+        }}
         title="Payment Details"
         description={cur?.reference}
       >
@@ -1476,6 +1506,39 @@ export function PaymentsAdminPage({
               Provider: {cur.provider ?? "—"}. Status updates are recorded from the provider or
               verified manual entries.
             </p>
+            {cur.proofPath && (
+              <div className="space-y-2">
+                <p className="font-medium">Proof of payment attached</p>
+                {proofLink?.paymentId === cur.id ? (
+                  <a
+                    className="text-primary underline"
+                    href={proofLink.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open proof of payment
+                  </a>
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        const proofPath = cur.proofPath;
+                        if (!proofPath) return;
+                        const url = await signedMemberFileUrl(proofPath);
+                        setProofLink({ paymentId: cur.id, url });
+                      } catch (cause) {
+                        toast.error(
+                          cause instanceof Error ? cause.message : "Unable to open payment proof.",
+                        );
+                      }
+                    }}
+                  >
+                    Load secure proof link
+                  </Button>
+                )}
+              </div>
+            )}
             <div className="flex gap-2 flex-wrap">
               {cur.status === "Pending" && cur.provider !== "paynow" && (
                 <>

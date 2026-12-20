@@ -34,6 +34,7 @@ type PaynowEnvironment = {
   PAYNOW_INTEGRATION_KEY?: string;
   PAYNOW_RETURN_URL?: string;
   PAYNOW_RESULT_URL?: string;
+  PAYNOW_AUTH_EMAIL?: string;
   APP_BASE_URL?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
@@ -64,6 +65,7 @@ function getPaynowSettings() {
   return {
     integrationId: env.PAYNOW_INTEGRATION_ID,
     integrationKey: env.PAYNOW_INTEGRATION_KEY,
+    authEmail: env.PAYNOW_AUTH_EMAIL?.trim() || null,
     returnUrl,
     resultUrl,
   };
@@ -267,7 +269,7 @@ export async function initiatePayment(
       amount: amount.toFixed(2),
       id: config.integrationId,
       additionalinfo: `CVSZ ${description} for ${member.full_name}`,
-      authemail: email,
+      authemail: config.authEmail ?? email,
       phone,
       method: "ecocash",
       status: "Message",
