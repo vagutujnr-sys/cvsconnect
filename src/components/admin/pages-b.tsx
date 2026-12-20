@@ -373,8 +373,17 @@ export function NotificationsAdminPage() {
   const [recipients, setRecipients] = useState(recips[0] ?? "");
   const [channel, setChannel] = useState<"in_app" | "sms">("in_app");
   const [selected, setSelected] = useState<string[]>([]);
+  const [recipientSearch, setRecipientSearch] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const recipientQuery = recipientSearch.trim().toLowerCase();
+  const matchingMembers = recipientQuery
+    ? state.members.filter((member) =>
+        [member.name, member.regNo, member.email, member.phone].some((value) =>
+          value.toLowerCase().includes(recipientQuery),
+        ),
+      )
+    : state.members;
   const count =
     recipients === "All registered members"
       ? state.members.length
@@ -526,7 +535,10 @@ export function NotificationsAdminPage() {
             <Field label="Recipients">
               <select
                 value={recipients}
-                onChange={(event) => setRecipients(event.target.value)}
+                onChange={(event) => {
+                  setRecipients(event.target.value);
+                  setRecipientSearch("");
+                }}
                 className={inputClass}
               >
                 {recips.map((item) => (
@@ -546,23 +558,46 @@ export function NotificationsAdminPage() {
             </Field>
           </div>
           {recipients === "Selected members" && (
-            <div className="border rounded-md max-h-44 overflow-y-auto p-3 grid sm:grid-cols-2 gap-2">
-              {state.members.map((member) => (
-                <label key={member.id} className="flex gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(member.id)}
-                    onChange={(event) =>
-                      setSelected(
-                        event.target.checked
-                          ? [...selected, member.id]
-                          : selected.filter((id) => id !== member.id),
-                      )
-                    }
-                  />
-                  {member.name}
-                </label>
-              ))}
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <SearchBox
+                  value={recipientSearch}
+                  onChange={setRecipientSearch}
+                  placeholder="Search name, registration no., email, or phone…"
+                />
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {matchingMembers.length} found · {selected.length} selected
+                </span>
+              </div>
+              <div className="border rounded-md max-h-44 overflow-y-auto p-3 grid sm:grid-cols-2 gap-2">
+                {matchingMembers.length ? (
+                  matchingMembers.map((member) => (
+                    <label key={member.id} className="flex min-w-0 items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(member.id)}
+                        onChange={(event) =>
+                          setSelected(
+                            event.target.checked
+                              ? [...selected, member.id]
+                              : selected.filter((id) => id !== member.id),
+                          )
+                        }
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate">{member.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {member.regNo} · {member.email} · {member.phone}
+                        </span>
+                      </span>
+                    </label>
+                  ))
+                ) : (
+                  <p className="col-span-full py-3 text-center text-sm text-muted-foreground">
+                    No members match this search.
+                  </p>
+                )}
+              </div>
             </div>
           )}
           {error && (
