@@ -471,7 +471,7 @@ export async function refreshPayment(accessToken: string, paymentId: string) {
       hint: error.hint,
     });
     throw new Error(
-      `The verified Paynow status could not be saved (${error.code || "database error"}).`,
+      `The verified Paynow status could not be saved (${error.code || "database error"}): ${error.message}`,
     );
   }
   if (status === "paid") {
