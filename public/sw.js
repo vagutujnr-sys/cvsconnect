@@ -1,7 +1,8 @@
-const CACHE_NAME = "cvszconnect-v8";
+const CACHE_NAME = "cvszconnect-v9";
 const CORE_ASSETS = [
   "/",
   "/manifest.webmanifest",
+  "/admin.webmanifest",
   "/favicon.png",
   "/icon-192.png",
   "/icon-512.png",

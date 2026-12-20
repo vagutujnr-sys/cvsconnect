@@ -9,5 +9,11 @@ export function pageHead(title: string, admin = false) {
           : "CVSZ Connect member services",
       },
     ],
+    links: [
+      {
+        rel: "manifest",
+        href: admin ? "/admin.webmanifest" : "/manifest.webmanifest",
+      },
+    ],
   };
 }

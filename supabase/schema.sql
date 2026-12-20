@@ -2230,4 +2230,18 @@ create policy community_post_images_delete_admin on storage.objects
     bucket_id = 'community-posts' and (select private.is_admin())
   );
 
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'members'
+  ) then
+    alter publication supabase_realtime add table public.members;
+  end if;
+end;
+$$;
+
 commit;

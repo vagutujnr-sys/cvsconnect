@@ -78,6 +78,8 @@ let state = emptyState();
 const listeners = new Set<() => void>();
 let authSubscription: { unsubscribe: () => void } | undefined;
 let notificationSubscription: { unsubscribe: () => unknown } | undefined;
+let memberSubscription: { unsubscribe: () => unknown } | undefined;
+let subscribedMemberId = "";
 let notificationPollInterval: number | undefined;
 let refreshPromise: Promise<void> | undefined;
 let seenNotificationIds = new Set<string>();
@@ -137,6 +139,7 @@ async function loadState() {
   assertNoError(sessionError);
   const session = sessionData.session;
   if (!session) {
+    subscribeToCurrentMember("");
     seenNotificationIds = new Set();
     notificationBaselineLoaded = false;
     state = { ...emptyState(), loading: false };
@@ -459,6 +462,7 @@ async function loadState() {
     loading: false,
     error: null,
   };
+  subscribeToCurrentMember(memberId);
   const newNotifications = notifications.filter(
     (notification) => !seenNotificationIds.has(notification.id),
   );
@@ -476,12 +480,56 @@ async function loadState() {
   emit();
 }
 
+function subscribeToCurrentMember(memberId: string) {
+  if (subscribedMemberId === memberId && memberSubscription) return;
+  if (memberSubscription) void memberSubscription.unsubscribe();
+  memberSubscription = undefined;
+  subscribedMemberId = memberId;
+  if (!memberId) return;
+
+  memberSubscription = getSupabaseClient()
+    .channel(`member-renewal-${memberId}`)
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "members", filter: `id=eq.${memberId}` },
+      (payload) => {
+        const row = payload.new as Row;
+        state = {
+          ...state,
+          members: state.members.map((member) =>
+            member.id === memberId
+              ? {
+                  ...member,
+                  ...(typeof row.paid_until === "string" || row.paid_until === null
+                    ? { paidUntil: row.paid_until ?? "" }
+                    : {}),
+                  ...(typeof row.membership_status === "string"
+                    ? { status: memberStatus(row.membership_status) }
+                    : {}),
+                  ...(typeof row.subscription_status === "string"
+                    ? { subscription: subscriptionStatus(row.subscription_status) }
+                    : {}),
+                }
+              : member,
+          ),
+        };
+        emit();
+      },
+    )
+    .subscribe((status) => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        console.error("Member renewal updates could not connect to realtime.");
+      }
+    });
+}
+
 export function hydrateStore() {
   if (typeof window === "undefined") return;
   try {
     if (!authSubscription) {
       const { data } = getSupabaseClient().auth.onAuthStateChange((_event, session) => {
         if (!session) {
+          subscribeToCurrentMember("");
           state = { ...emptyState(), loading: false };
           emit();
         }
